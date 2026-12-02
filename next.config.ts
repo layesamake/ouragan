@@ -8,8 +8,11 @@ const dirname = path.dirname(__filename)
 
 const nextConfig: NextConfig = {
   images: {
-    // Images Supabase (CDN) optimisées par Next : WebP, bonnes tailles, cache long.
-    formats: ['image/webp'],
+    // Images Supabase (CDN) optimisées par Next : AVIF (20 à 30 % plus léger) pour les
+    // navigateurs qui le lisent, WebP pour les autres, bonnes tailles, cache long.
+    formats: ['image/avif', 'image/webp'],
+    // Pas de variantes au-delà de 1920 px : les photos stockées ne sont pas plus grandes.
+    deviceSizes: [640, 750, 828, 1080, 1200, 1920],
     minimumCacheTTL: 60 * 60 * 24 * 30,
     remotePatterns: [
       { protocol: 'https', hostname: '*.supabase.co', pathname: '/storage/v1/object/public/**' },
