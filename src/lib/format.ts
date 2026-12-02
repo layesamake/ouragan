@@ -2,29 +2,22 @@ import type { Article, Author, Category, Media } from '../payload-types'
 
 const TZ = 'Africa/Dakar'
 
-export const formatDate = (iso?: string | null): string =>
-  iso
-    ? new Intl.DateTimeFormat('fr-SN', { dateStyle: 'long', timeZone: TZ }).format(new Date(iso))
-    : ''
+/** Formateur de date à l'heure de Dakar ; chaîne vide sans date. */
+const dateFormat =
+  (options: Intl.DateTimeFormatOptions) =>
+  (iso?: string | Date | null): string =>
+    iso ? new Intl.DateTimeFormat('fr-SN', { timeZone: TZ, ...options }).format(new Date(iso)) : ''
 
-export const formatDateTime = (iso?: string | null): string =>
-  iso
-    ? new Intl.DateTimeFormat('fr-SN', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        timeZone: TZ,
-      }).format(new Date(iso))
-    : ''
-
-export const formatTime = (iso?: string | null): string =>
-  iso
-    ? new Intl.DateTimeFormat('fr-SN', { hour: '2-digit', minute: '2-digit', timeZone: TZ }).format(
-        new Date(iso),
-      )
-    : ''
+export const formatDate = dateFormat({ dateStyle: 'long' })
+export const formatFullDate = dateFormat({ dateStyle: 'full' })
+const HOUR = { hour: '2-digit', minute: '2-digit' } as const
+export const formatDateTime = dateFormat({
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+  ...HOUR,
+})
+export const formatTime = dateFormat(HOUR)
 
 /** « Il y a 5 min », « Il y a 3 h », sinon la date. */
 export const timeAgo = (iso?: string | null): string => {
@@ -37,13 +30,11 @@ export const timeAgo = (iso?: string | null): string => {
 }
 
 export const todayLabel = (): string =>
-  new Intl.DateTimeFormat('fr-SN', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: TZ,
-  }).format(new Date())
+  dateFormat({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })(new Date())
+
+/** Message lisible d'une erreur quelconque. */
+export const errorMessage = (err: unknown): string =>
+  err instanceof Error ? err.message : String(err)
 
 export const asCategory = (c: Article['category'] | null | undefined): Category | null =>
   c && typeof c === 'object' ? c : null

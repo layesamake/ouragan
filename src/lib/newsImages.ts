@@ -1,6 +1,7 @@
 import type { Payload } from 'payload'
 import sharp from 'sharp'
 
+import { errorMessage } from './format'
 import { HTTP_HEADERS } from './newsSources'
 
 /**
@@ -155,7 +156,7 @@ export async function findCoverImage(
         headers: { ...HTTP_HEADERS, Referer: args.source.homepage },
       })
     } catch (err) {
-      tried.push(`photo d'origine : ${err instanceof Error ? err.message : err}`)
+      tried.push(`photo d'origine : ${errorMessage(err)}`)
     }
   }
 
@@ -164,7 +165,7 @@ export async function findCoverImage(
     try {
       candidate = await searchCommons(args.subject, args.used)
     } catch (err) {
-      payload.logger.warn(`Wikimedia Commons : ${err instanceof Error ? err.message : err}`)
+      payload.logger.warn(`Wikimedia Commons : ${errorMessage(err)}`)
     }
   }
   for (const q of args.queries.map((x) => x.trim()).filter(Boolean)) {

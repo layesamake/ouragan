@@ -1,5 +1,5 @@
 import configPromise from '@payload-config'
-import { getPayload } from 'payload'
+import { getPayload, type Payload } from 'payload'
 import { cache } from 'react'
 
 import type { Article, Category, Comment, Live, Radio } from '../payload-types'
@@ -38,29 +38,30 @@ const emptyPage = (limit: number, page: number) => ({
 
 const published = publicArticlesWhere
 
-export const getCategories = cache(async (): Promise<Category[]> =>
-  buildSafe(async () => {
-    const payload = await getClient()
-    const res = await payload.find({
-      collection: 'categories',
-      sort: 'order',
-      limit: 50,
-      depth: 0,
-    })
-    return res.docs
-  }, []),
+/** Liste de documents ; vide pendant le build si la base est injoignable. */
+const findDocs = <T>(args: Parameters<Payload['find']>[0]): Promise<T[]> =>
+  buildSafe(async () => (await (await getClient()).find(args)).docs as T[], [])
+
+/** Premier document trouvé, ou null. */
+const findOne = async <T>(args: Parameters<Payload['find']>[0]): Promise<T | null> =>
+  ((await (await getClient()).find({ ...args, limit: 1 })).docs[0] as T) ?? null
+
+export const getCategories = cache(async () =>
+  findDocs<Category>({
+    collection: 'categories',
+    sort: 'order',
+    limit: 50,
+    depth: 0,
+  }),
 )
 
-export const getCategoryBySlug = cache(async (slug: string): Promise<Category | null> => {
-  const payload = await getClient()
-  const res = await payload.find({
+export const getCategoryBySlug = cache(async (slug: string) =>
+  findOne<Category>({
     collection: 'categories',
     where: { slug: { equals: slug } },
-    limit: 1,
     depth: 0,
-  })
-  return res.docs[0] ?? null
-})
+  }),
+)
 
 type ListOptions = {
   limit?: number
@@ -101,88 +102,66 @@ export const getArticles = async ({
   )
 }
 
-export const getArticleBySlug = cache(async (slug: string): Promise<Article | null> => {
-  const payload = await getClient()
-  const res = await payload.find({
+export const getArticleBySlug = cache(async (slug: string) =>
+  findOne<Article>({
     collection: 'articles',
     where: { and: [{ slug: { equals: slug } }, published()] } as never,
-    limit: 1,
     depth: 2,
-  })
-  return res.docs[0] ?? null
-})
+  }),
+)
 
 /** Dernière version (brouillon compris) d'un article, pour l'aperçu en direct de l'admin. */
-export const getArticlePreview = cache(async (slug: string): Promise<Article | null> => {
-  const payload = await getClient()
-  const res = await payload.find({
+export const getArticlePreview = cache(async (slug: string) =>
+  findOne<Article>({
     collection: 'articles',
     where: { slug: { equals: slug } },
     draft: true,
-    limit: 1,
     depth: 2,
-  })
-  return res.docs[0] ?? null
-})
+  }),
+)
 
-export const getRadios = cache(async (): Promise<Radio[]> =>
-  buildSafe(async () => {
-    const payload = await getClient()
-    const res = await payload.find({
-      collection: 'radios',
-      where: { active: { equals: true } },
-      sort: 'order',
-      limit: 20,
-      depth: 1,
-    })
-    return res.docs
-  }, []),
+export const getRadios = cache(async () =>
+  findDocs<Radio>({
+    collection: 'radios',
+    where: { active: { equals: true } },
+    sort: 'order',
+    limit: 20,
+    depth: 1,
+  }),
 )
 
 /** Directs en cours (bandeau de l'accueil, menu). */
-export const getActiveLives = cache(async (): Promise<Live[]> =>
-  buildSafe(async () => {
-    const payload = await getClient()
-    const res = await payload.find({
-      collection: 'lives',
-      where: { status: { equals: 'live' } },
-      sort: '-startedAt',
-      limit: 3,
-      depth: 0,
-    })
-    return res.docs
-  }, []),
+export const getActiveLives = cache(async () =>
+  findDocs<Live>({
+    collection: 'lives',
+    where: { status: { equals: 'live' } },
+    sort: '-startedAt',
+    limit: 3,
+    depth: 0,
+  }),
 )
 
 /** Tous les directs visibles (page /direct). */
-export const getLives = cache(async (): Promise<Live[]> =>
-  buildSafe(async () => {
-    const payload = await getClient()
-    const res = await payload.find({
-      collection: 'lives',
-      where: { status: { not_equals: 'draft' } },
-      sort: '-startedAt',
-      limit: 50,
-      depth: 1,
-    })
-    return res.docs
-  }, []),
+export const getLives = cache(async () =>
+  findDocs<Live>({
+    collection: 'lives',
+    where: { status: { not_equals: 'draft' } },
+    sort: '-startedAt',
+    limit: 50,
+    depth: 1,
+  }),
 )
 
 /** Commentaires validés d'un article, du plus ancien au plus récent. */
-export const getComments = cache(async (articleId: number): Promise<Comment[]> =>
-  buildSafe(async () => {
-    const payload = await getClient()
-    const res = await payload.find({
-      collection: 'comments',
-      where: { and: [{ article: { equals: articleId } }, { status: { equals: 'approved' } }] },
-      sort: 'createdAt',
-      limit: 200,
-      depth: 0,
-      select: { name: true, content: true, createdAt: true },
-    })
-    return res.docs as Comment[]
-  }, []),
+export const getComments = cache(async (articleId: number) =>
+  findDocs<Comment>({
+    collection: 'comments',
+    where: { and: [{ article: { equals: articleId } }, { status: { equals: 'approved' } }] },
+    sort: 'createdAt',
+    limit: 200,
+    depth: 0,
+    select: { name: true, content: true, createdAt: true },
+  }),
 )
 
 export type SocialNetwork = 'youtube' | 'facebook' | 'instagram' | 'x' | 'tiktok'

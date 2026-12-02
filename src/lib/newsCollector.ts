@@ -2,6 +2,7 @@ import { extractFromHtml } from '@extractus/article-extractor'
 import * as cheerio from 'cheerio'
 import Parser from 'rss-parser'
 
+import { errorMessage } from './format'
 import { HTTP_HEADERS, HTTP_TIMEOUT_MS, normalizeUrl, type NewsSource } from './newsSources'
 import { getVideoEmbed } from './videoEmbed'
 
@@ -257,7 +258,7 @@ export async function collectSource(
     if (items.length) return { items, via: 'rss' }
     throw new Error('flux vide')
   } catch (err) {
-    const rssError = err instanceof Error ? err.message : String(err)
+    const rssError = errorMessage(err)
     const items = await fromHomepage(source)
     return { items, via: 'html', rssError }
   }
