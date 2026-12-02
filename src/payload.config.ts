@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url'
 import sharp from 'sharp'
 
 import { ensureDefaultCategories } from './lib/defaultCategories'
+import { convertLegacyMedia } from './lib/legacyMedia'
 import { deleteEmptyDrafts } from './lib/emptyDrafts'
 import { ensureDefaultRadios } from './lib/defaultRadios'
 import { migrations } from './migrations'
@@ -104,6 +105,8 @@ export default buildConfig({
     await ensureDefaultRadios(payload).catch((err) => payload.logger.error(err))
     // Brouillons vides laissés par « Nouvel article » : ils bloquent la publication groupée.
     await deleteEmptyDrafts(payload).catch((err) => payload.logger.error(err))
+    // Anciennes photos JPEG/PNG : converties une fois en WebP (ne fait rien ensuite).
+    await convertLegacyMedia(payload).catch((err) => payload.logger.error(err))
   },
   plugins: [
     // Images stockées dans Supabase Storage (compatible S3) quand S3_BUCKET est défini ;
