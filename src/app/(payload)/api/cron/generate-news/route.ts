@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto'
 import type { Payload } from 'payload'
 
 import { ensureDefaultCategories } from '@/lib/defaultCategories'
+import { deleteEmptyDrafts } from '@/lib/emptyDrafts'
 import { addVideos, blocksToLexical } from '@/lib/lexicalFormatter'
 import { findCoverImage } from '@/lib/newsImages'
 import {
@@ -137,6 +138,8 @@ export async function GET(req: Request): Promise<Response> {
   // Rubriques proposées à l'IA (jamais « Vidéos » pour un article texte).
   // Crée au besoin les rubriques manquantes (ex. Afrique et International).
   await ensureDefaultCategories(payload)
+  // Ménage quotidien : brouillons vides laissés par « Nouvel article ».
+  await deleteEmptyDrafts(payload).catch((err) => payload.logger.error(err))
   const cats = await payload.find({ collection: 'categories', sort: 'order', limit: 50, depth: 0 })
   const categories: CategoryChoice[] = cats.docs
     .filter((c) => c.slug !== 'videos')

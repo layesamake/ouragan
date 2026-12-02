@@ -1,5 +1,5 @@
 import { BlocksFeature, lexicalEditor } from '@payloadcms/richtext-lexical'
-import type { CollectionConfig } from 'payload'
+import { APIError, type CollectionBeforeValidateHook, type CollectionConfig } from 'payload'
 
 import { VideoBlock } from '../blocks/VideoBlock'
 import { PasteMediaFeature } from '../components/admin/editor/PasteMediaFeature'
@@ -10,6 +10,28 @@ import { publicArticlesWhere } from '../lib/publicWhere'
 
 import { slugField } from './slugField'
 
+/**
+ * Publication d'un article incomplet. Dans le formulaire, l'admin signale déjà le champ vide ;
+ * mais avec « Publier » sur plusieurs articles cochés, Payload n'affiche que « Les champs
+ * suivants ne sont pas valides : Titre, Rubrique », sans dire de quel article il s'agit.
+ * On nomme donc l'article et on explique quoi faire.
+ */
+const explainIncompletePublish: CollectionBeforeValidateHook = ({ data, originalDoc }) => {
+  if (data?._status !== 'published') return data
+  const title = (data.title ?? originalDoc?.title ?? '').toString().trim()
+  const category = data.category ?? originalDoc?.category
+  if (title && category) return data
+  const id = originalDoc?.id
+  const name = title ? `« ${title} »` : `Un brouillon sans titre${id ? ` (n° ${id})` : ''}`
+  const missing = [!title && 'un titre', !category && 'une rubrique'].filter(Boolean).join(' et ')
+  throw new APIError(
+    `${name} n’a pas été publié : il lui manque ${missing}.${title ? '' : ' Complétez-le ou supprimez-le.'}`,
+    400,
+    undefined,
+    true,
+  )
+}
+
 /** Adresse du site, pour l'aperçu en direct de l'article dans l'administration. */
 const siteURL = () => process.env.NEXT_PUBLIC_SERVER_URL || ''
 
@@ -17,6 +39,7 @@ export const Articles: CollectionConfig = {
   slug: 'articles',
   labels: { singular: 'Article', plural: 'Articles' },
   hooks: {
+    beforeValidate: [explainIncompletePublish],
     afterChange: [revalidateAfterChange],
     afterDelete: [revalidateAfterDelete],
     // Supprimer un article supprime aussi ses commentaires.

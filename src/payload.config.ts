@@ -9,6 +9,7 @@ import { fileURLToPath } from 'url'
 import sharp from 'sharp'
 
 import { ensureDefaultCategories } from './lib/defaultCategories'
+import { deleteEmptyDrafts } from './lib/emptyDrafts'
 import { ensureDefaultRadios } from './lib/defaultRadios'
 import { migrations } from './migrations'
 import { Articles } from './collections/Articles'
@@ -101,6 +102,8 @@ export default buildConfig({
     // Crée les rubriques manquantes (ex. Afrique et International ajoutées après la mise en ligne).
     await ensureDefaultCategories(payload).catch((err) => payload.logger.error(err))
     await ensureDefaultRadios(payload).catch((err) => payload.logger.error(err))
+    // Brouillons vides laissés par « Nouvel article » : ils bloquent la publication groupée.
+    await deleteEmptyDrafts(payload).catch((err) => payload.logger.error(err))
   },
   plugins: [
     // Images stockées dans Supabase Storage (compatible S3) quand S3_BUCKET est défini ;
