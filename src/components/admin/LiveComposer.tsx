@@ -3,6 +3,8 @@
 import { toast, useDocumentInfo, useField, useForm } from '@payloadcms/ui'
 import { useEffect, useRef, useState } from 'react'
 
+import { formatTime } from '../../lib/format'
+
 type Entry = {
   id: number
   createdAt: string
@@ -12,12 +14,7 @@ type Entry = {
   image?: { url?: string | null; sizes?: { thumbnail?: { url?: string | null } } } | number | null
 }
 
-const time = (iso: string) =>
-  new Intl.DateTimeFormat('fr-FR', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Africa/Dakar',
-  }).format(new Date(iso))
+const time = formatTime
 
 const thumb = (img: Entry['image']) =>
   img && typeof img === 'object' ? img.sizes?.thumbnail?.url || img.url || null : null

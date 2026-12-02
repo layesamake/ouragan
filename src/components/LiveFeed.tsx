@@ -4,7 +4,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 
-import { formatTime } from '../lib/format'
+import { formatFullDate, formatTime } from '../lib/format'
 import type { Feed, FeedEntry } from '../lib/liveFeed'
 
 const POLL_MS = 10_000
@@ -39,10 +39,7 @@ function RichLines({ text }: { text: string }) {
   )
 }
 
-const dayKey = (iso: string) =>
-  new Intl.DateTimeFormat('fr-SN', { dateStyle: 'full', timeZone: 'Africa/Dakar' }).format(
-    new Date(iso),
-  )
+const dayKey = formatFullDate
 
 function Entry({ entry, fresh }: { entry: FeedEntry; fresh: boolean }) {
   return (

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 
-import type { Payload } from 'payload'
+import type { Payload, Where } from 'payload'
 
 import { ensureDefaultCategories } from '@/lib/defaultCategories'
 import { deleteEmptyDrafts } from '@/lib/emptyDrafts'
@@ -26,6 +26,7 @@ import {
   type CategoryChoice,
   type Usage,
 } from '@/lib/newsWriter'
+import { errorMessage } from '@/lib/format'
 import { getClient } from '@/lib/queries'
 import { slugify } from '@/lib/slugify'
 
@@ -74,12 +75,13 @@ function isAuthorized(req: Request): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-async function isDuplicate(payload: Payload, url: string): Promise<boolean> {
+/** Un article (brouillon compris) correspond-il déjà à ce critère ? */
+async function articleExists(payload: Payload, where: Where): Promise<boolean> {
   const found = await payload.find({
     collection: 'articles',
     draft: true,
     overrideAccess: true,
-    where: { sourceUrl: { equals: url } },
+    where,
     limit: 1,
     depth: 0,
     pagination: false,
@@ -88,26 +90,17 @@ async function isDuplicate(payload: Payload, url: string): Promise<boolean> {
   return found.docs.length > 0
 }
 
+const isDuplicate = (payload: Payload, url: string) =>
+  articleExists(payload, { sourceUrl: { equals: url } })
+
 async function uniqueSlug(payload: Payload, title: string): Promise<string> {
   const base = slugify(title) || `article-${Date.now()}`
   for (let n = 1; n < 50; n++) {
     const candidate = n === 1 ? base : `${base.slice(0, 115)}-${n}`
-    const found = await payload.find({
-      collection: 'articles',
-      draft: true,
-      overrideAccess: true,
-      where: { slug: { equals: candidate } },
-      limit: 1,
-      depth: 0,
-      pagination: false,
-      select: {},
-    })
-    if (!found.docs.length) return candidate
+    if (!(await articleExists(payload, { slug: { equals: candidate } }))) return candidate
   }
   return `${base.slice(0, 100)}-${Date.now()}`
 }
-
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 export async function GET(req: Request): Promise<Response> {
   if (!isAuthorized(req)) {
@@ -183,7 +176,7 @@ export async function GET(req: Request): Promise<Response> {
     const name = groupSources[i].name
     if (res.status === 'rejected') {
       summary.errors++
-      sources.push({ source: name, found: 0, error: message(res.reason) })
+      sources.push({ source: name, found: 0, error: errorMessage(res.reason) })
       return
     }
     sources.push({
@@ -272,7 +265,7 @@ export async function GET(req: Request): Promise<Response> {
         cover = found?.id ?? null
         coverNote = found?.credit ?? 'aucune photo libre trouvée'
       } catch (err) {
-        coverNote = `photo : ${message(err)}`
+        coverNote = `photo : ${errorMessage(err)}`
       }
       const doc = await payload.create({
         collection: 'articles',
@@ -337,9 +330,11 @@ export async function GET(req: Request): Promise<Response> {
           title: item.title,
           url: item.url,
           status: 'error',
-          reason: message(err),
+          reason: errorMessage(err),
         })
-        payload.logger.error(`Rédaction IA — ${item.source.name} — ${item.url} : ${message(err)}`)
+        payload.logger.error(
+          `Rédaction IA — ${item.source.name} — ${item.url} : ${errorMessage(err)}`,
+        )
       }
     }
   }
@@ -441,7 +436,7 @@ export async function GET(req: Request): Promise<Response> {
           ...(content ? { videos } : {}),
         })
       } catch (err) {
-        backfilled.push({ id: doc.id, title: doc.title, error: message(err) })
+        backfilled.push({ id: doc.id, title: doc.title, error: errorMessage(err) })
       }
     }
   }
