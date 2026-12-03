@@ -1,5 +1,5 @@
 import type { Comment } from '../payload-types'
-import { formatComments, formatDateTime } from '../lib/format'
+import { formatDateTime } from '../lib/format'
 import { CommentForm } from './CommentForm'
 
 type Props = {
@@ -12,7 +12,7 @@ export function Comments({ articleId, comments }: Props) {
   return (
     <section className="comments" id="commentaires" aria-labelledby="comments-title">
       <h2 id="comments-title">
-        Réactions <span className="comments__count">({formatComments(comments.length)})</span>
+        Réactions
       </h2>
       {comments.length === 0 ? (
         <p className="comments__empty">Soyez le premier à réagir.</p>

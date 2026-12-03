@@ -7,8 +7,6 @@ import {
   asCategory,
   isVideoCategory,
   asMedia,
-  formatComments,
-  formatViews,
   imageUrl,
   timeAgo,
 } from '../lib/format'
@@ -19,7 +17,7 @@ type Props = {
   article: Article
   variant?: Variant
   showCategory?: boolean
-  /** false : pas de lectures, commentaires ni date sous le titre. */
+  /** false : pas de date sous le titre. */
   showMeta?: boolean
   priority?: boolean
 }
@@ -103,20 +101,9 @@ export function ArticleCard({
         )}
         {showMeta && (
           <p className="card__meta">
-            {big ? (
-              <>
-                <span>
-                  {formatViews(article.views)} · {formatComments(article.commentsCount)}
-                </span>
-                <time dateTime={article.publishedAt || undefined}>
-                  {timeAgo(article.publishedAt)}
-                </time>
-              </>
-            ) : (
-              <time dateTime={article.publishedAt || undefined}>
-                {timeAgo(article.publishedAt)}
-              </time>
-            )}
+            <time dateTime={article.publishedAt || undefined}>
+              {timeAgo(article.publishedAt)}
+            </time>
           </p>
         )}
       </div>
