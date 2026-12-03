@@ -150,12 +150,19 @@ export async function rewriteArticle(args: {
   const sourceText = args.text.slice(0, MAX_SOURCE_CHARS)
   const forced = args.forcedCategory
   const rubriques = forced
-    ? `Rubrique imposée : id ${forced.id} (${forced.name}).
+    ? forced.slug === 'sports'
+      ? `Rubrique imposée : id ${forced.id} (${forced.name}).
+Ce média sportif sénégalais alimente la rubrique ${forced.name}. Retiens les sujets sportifs majeurs : équipes
+nationales, grandes compétitions, championnats et clubs sénégalais, Sénégalais à l'étranger, lutte, résultats et
+décisions des instances. Rejette les rumeurs de transfert sans source, le buzz, les galeries de photos et les
+contenus promotionnels.`
+      : `Rubrique imposée : id ${forced.id} (${forced.name}).
 Ce média alimente la rubrique ${forced.name} : la priorité géographique ne s'applique pas. Retiens les sujets
 majeurs (politique, diplomatie, conflits, économie, élections, grandes décisions) et rejette toujours les faits
 divers, le people, le buzz et les sujets d'intérêt seulement local.`
-    : `Rubriques disponibles :
-${args.categories.map((c) => `- id ${c.id} : ${c.name}`).join('\n')}`
+    : `Rubriques encore ouvertes pour cette édition (choisis-en une seule) :
+${args.categories.map((c) => `- id ${c.id} : ${c.name}`).join('\n')}
+Si l'article ne relève d'aucune de ces rubriques (par exemple un sujet sportif), rejette-le avec la raison « hors rubriques ouvertes ».`
   const related = relatedTitles(
     `${args.title} ${sourceText.slice(0, 600)}`,
     args.recentTitles ?? [],

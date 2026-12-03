@@ -4,10 +4,10 @@
  */
 
 /** Groupe de médias traité par un même appel de la route (?group=…). */
-export type NewsGroup = 'senegal' | 'afrique' | 'international'
+export type NewsGroup = 'senegal' | 'sport' | 'afrique' | 'international'
 
 export type NewsSource = {
-  /** Groupe du média : « senegal » (par défaut), « afrique » ou « international ». */
+  /** Groupe du média : « senegal » (par défaut), « sport », « afrique » ou « international ». */
   group?: NewsGroup
   /** Rubrique imposée (slug) : les articles de ce média y vont toujours. */
   category?: string
@@ -168,18 +168,52 @@ const INTERNATIONAL_SOURCES: NewsSource[] = [
 
 NEWS_SOURCES.push(...AFRIQUE_SOURCES, ...INTERNATIONAL_SOURCES)
 
+/** Médias sportifs sénégalais : rubrique « Sports » (choix de la rédaction, 03/12/2026). */
+const SPORT_SOURCES: NewsSource[] = [
+  {
+    name: 'wiwsport',
+    attribution: 'Selon wiwsport',
+    homepage: 'https://wiwsport.com/',
+    rss: 'https://wiwsport.com/feed/',
+    articleLinkPattern: WP_ARTICLE,
+    contentSelectors: WP_SELECTORS,
+  },
+  {
+    // L'adresse www.dsports.sn a un certificat invalide : toujours sans « www ».
+    name: 'DSPORTS',
+    attribution: 'D’après DSPORTS',
+    homepage: 'https://dsports.sn/',
+    rss: 'https://dsports.sn/feed/',
+    articleLinkPattern: /^https:\/\/dsports\.sn\/[a-z0-9-]{25,}\/?$/i,
+    contentSelectors: ['.td-post-content', '.tdb_single_content', ...WP_SELECTORS],
+  },
+].map((s) => ({ ...s, group: 'sport' as const, category: 'sports' }))
+
+NEWS_SOURCES.push(...SPORT_SOURCES)
+
 /** Médias d'un groupe. */
 export const sourcesOf = (group: NewsGroup): NewsSource[] =>
   NEWS_SOURCES.filter((s) => (s.group ?? 'senegal') === group)
 
+/** Articles publiés par rubrique à chaque édition (9 h et 18 h). */
+export const EDITION_QUOTA = 2
 /**
- * Plafonds par groupe et par exécution, choisis pour économiser les crédits de l'API :
- * au plus 12 + 6 + 4 = 22 brouillons par jour.
+ * Durée d'une édition : les articles IA créés depuis moins longtemps comptent dans le quota.
+ * Relancer le passage dans ce délai complète donc les rubriques sans rien publier en double.
  */
-export const GROUP_LIMITS: Record<NewsGroup, { perSource: number; perRun: number }> = {
-  senegal: { perSource: 3, perRun: 12 },
-  afrique: { perSource: 2, perRun: 6 },
-  international: { perSource: 2, perRun: 6 },
+export const EDITION_WINDOW_HOURS = 6
+
+/**
+ * Rubriques (slugs) alimentées par chaque groupe, et plafond d'articles par média.
+ * « senegal » : l'IA choisit la rubrique parmi celles encore ouvertes ; les autres groupes
+ * ont une rubrique imposée. Total : 2 × 7 rubriques = 14 articles par édition, 28 par jour.
+ * La rubrique « Vidéos » n'est pas alimentée (l'IA écrit des articles texte).
+ */
+export const GROUP_CONFIG: Record<NewsGroup, { perSource: number; categories: string[] }> = {
+  senegal: { perSource: 3, categories: ['politique', 'economie', 'societe', 'culture'] },
+  sport: { perSource: 2, categories: ['sports'] },
+  afrique: { perSource: 2, categories: ['afrique'] },
+  international: { perSource: 2, categories: ['international'] },
 }
 
 /** En-têtes d'un navigateur ordinaire (certains sites refusent les robots sans User-Agent). */
@@ -276,6 +310,50 @@ export function excludedBy(item: {
     containsKeyword(item.categories.join(' | '), EXCLUDED_KEYWORDS) ||
     containsKeyword(item.title, EXCLUDED_TITLE_KEYWORDS)
   )
+}
+
+/** Rubriques des flux qui signalent un article mis à la une par le média. */
+const UNE_KEYWORDS = ['a la une', 'une', 'a-la-une', 'headline', 'headlines', 'top news', 'focus']
+
+/** Le média met-il cet article à la une (rubrique RSS « À la une », etc.) ? */
+export const isUne = (categories: string[]): boolean =>
+  containsKeyword(categories.join(' | '), UNE_KEYWORDS) !== null
+
+/**
+ * Rubrique probable d'après l'adresse et les rubriques du flux, sans appel à l'IA :
+ * sert à écarter d'avance un article dont la rubrique est déjà complète.
+ */
+const CATEGORY_HINTS: Record<string, string[]> = {
+  sports: [
+    'sport',
+    'sports',
+    'football',
+    'foot',
+    'lutte',
+    'basket',
+    'basketball',
+    'athletisme',
+    'lions',
+    'can',
+  ],
+  politique: ['politique', 'politics', 'elections', 'assemblee'],
+  economie: ['economie', 'economy', 'business', 'finances', 'finance', 'entreprises'],
+  culture: ['culture', 'musique', 'cinema', 'arts', 'litterature'],
+  societe: ['societe', 'education', 'sante', 'justice', 'religion', 'environnement'],
+}
+
+export function guessCategory(item: { url: string; categories: string[] }): string | null {
+  let path = item.url
+  try {
+    path = new URL(item.url).pathname
+  } catch {
+    // adresse déjà relative
+  }
+  const haystack = `${path.replace(/[/_.]/g, ' ')} | ${item.categories.join(' | ')}`
+  for (const [slug, words] of Object.entries(CATEGORY_HINTS)) {
+    if (containsKeyword(haystack, words)) return slug
+  }
+  return null
 }
 
 const TRACKING_PARAMS = /^(utm_.*|fbclid|gclid|ref|amp|mc_cid|mc_eid|igshid)$/i

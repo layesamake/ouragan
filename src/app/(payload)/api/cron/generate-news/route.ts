@@ -13,14 +13,19 @@ import {
   type SourceItem,
 } from '@/lib/newsCollector'
 import {
+  EDITION_QUOTA,
+  EDITION_WINDOW_HOURS,
   excludedBy,
-  GROUP_LIMITS,
+  GROUP_CONFIG,
+  guessCategory,
+  isUne,
   NEWS_SOURCES,
   sourcesOf,
   type NewsGroup,
 } from '@/lib/newsSources'
 import {
   costUsd,
+  keywords,
   obviousDuplicate,
   rewriteArticle,
   type CategoryChoice,
@@ -31,13 +36,17 @@ import { getClient } from '@/lib/queries'
 import { slugify } from '@/lib/slugify'
 
 /**
- * GET /api/cron/generate-news?group=senegal|afrique|international — rédaction IA quotidienne.
+ * GET /api/cron/generate-news?group=senegal|sport|afrique|international&publish=1
+ * Rédaction IA, deux éditions par jour (9 h et 18 h, heure de Dakar) : 2 articles par rubrique.
  * Chaque groupe de médias est traité par un appel distinct (Cloudflare coupe à 100 s) :
- * « senegal » (par défaut) lit 6 médias sénégalais ; « afrique » et « international »
- * alimentent leur rubrique du même nom. Pour chaque groupe, la route lit les derniers articles, écarte les doublons et les
- * faits divers, les fait réécrire par Claude et les enregistre en BROUILLON
- * pour relecture dans /admin, avec la photo d'origine de l'article (créditée au
- * média), ou à défaut une photo sous licence libre (Wikimedia Commons, puis Pexels).
+ * « senegal » (par défaut) remplit Politique, Économie, Société et Culture (rubrique choisie par
+ * l'IA parmi celles encore ouvertes) ; « sport » (wiwsport, DSPORTS), « afrique » et
+ * « international » alimentent leur rubrique. Les articles mis à la une par les médias
+ * (rubrique « À la une » du flux, haut de la page d'accueil, sujet repris par plusieurs médias)
+ * sont traités en premier. Les doublons (même adresse, ou même événement qu'un article des
+ * 3 derniers jours) et les faits divers sont écartés ; Claude réécrit le reste en citant la source.
+ * Avec publish=1, les articles sont PUBLIÉS directement ; sinon enregistrés en brouillon.
+ * Photo d'origine de l'article (créditée au média), ou photo libre (Wikimedia Commons, Pexels).
  * Protégée par l'en-tête « Authorization: Bearer <CRON_SECRET> ».
  */
 export const dynamic = 'force-dynamic'
@@ -48,7 +57,9 @@ const TIME_BUDGET_MS = 75_000
 /** Médias traités en même temps. */
 const CONCURRENCY = 3
 /** Articles regardés au plus dans chaque flux. */
-const MAX_LOOKED_AT_PER_SOURCE = 10
+const MAX_LOOKED_AT_PER_SOURCE = 15
+/** Appels à l'IA au plus par passage (garde-fou sur les crédits). */
+const MAX_AI_CALLS = 30
 /** Fenêtre (en jours) des brouillons récents : anti-doublon par sujet et rattrapage des photos. */
 const RECENT_DAYS = 3
 
@@ -102,6 +113,43 @@ async function uniqueSlug(payload: Payload, title: string): Promise<string> {
   return `${base.slice(0, 100)}-${Date.now()}`
 }
 
+/**
+ * Ordre de traitement : d'abord ce que les médias mettent à la une.
+ * - rubrique « À la une » dans le flux : +10 ;
+ * - haut de la page d'accueil : +5 (5 premiers liens), +3 (15 premiers), +1 (30 premiers) ;
+ * - même sujet repris par d'autres médias du groupe : +2 par média (au plus +6) ;
+ * - fraîcheur (ordre du flux) : jusqu'à +3.
+ * Puis −2 par article déjà classé du même média, pour alterner les sources.
+ */
+function rankItems(queues: SourceItem[][]): SourceItem[] {
+  const all = queues.flatMap((q, qi) => q.map((item, index) => ({ item, index, qi })))
+  const words = all.map(({ item }) => keywords(item.title))
+  const scored = all.map(({ item, index, qi }, i) => {
+    let score = isUne(item.categories) ? 10 : 0
+    const rank = item.homepageRank
+    if (rank !== undefined) score += rank < 5 ? 5 : rank < 15 ? 3 : rank < 30 ? 1 : 0
+    const otherSources = new Set<number>()
+    all.forEach((other, j) => {
+      if (other.qi === qi) return
+      const shared = [...words[i]].filter((w) => words[j].has(w)).length
+      if (shared >= 3) otherSources.add(other.qi)
+    })
+    score += Math.min(6, otherSources.size * 2)
+    score += Math.max(0, 3 - index / 3)
+    return { item, qi, score }
+  })
+  scored.sort((a, b) => b.score - a.score)
+  const seenBySource = new Map<number, number>()
+  return scored
+    .map((s) => {
+      const k = seenBySource.get(s.qi) ?? 0
+      seenBySource.set(s.qi, k + 1)
+      return { item: s.item, score: s.score - 2 * k }
+    })
+    .sort((a, b) => b.score - a.score)
+    .map((s) => s.item)
+}
+
 export async function GET(req: Request): Promise<Response> {
   if (!isAuthorized(req)) {
     return Response.json({ success: false, error: 'Unauthorized' }, { status: 401 })
@@ -114,14 +162,17 @@ export async function GET(req: Request): Promise<Response> {
   }
 
   const groupParam = new URL(req.url).searchParams.get('group') || 'senegal'
-  if (!(groupParam in GROUP_LIMITS)) {
+  if (!(groupParam in GROUP_CONFIG)) {
     return Response.json(
-      { success: false, error: 'group doit valoir senegal, afrique ou international' },
+      { success: false, error: 'group doit valoir senegal, sport, afrique ou international' },
       { status: 400 },
     )
   }
   const group = groupParam as NewsGroup
-  const { perSource: MAX_PER_SOURCE, perRun: MAX_CREATED_PER_RUN } = GROUP_LIMITS[group]
+  const publish = ['1', 'true', 'oui'].includes(
+    (new URL(req.url).searchParams.get('publish') || '').toLowerCase(),
+  )
+  const { perSource: MAX_PER_SOURCE } = GROUP_CONFIG[group]
   const groupSources = sourcesOf(group)
 
   const startedAt = Date.now()
@@ -140,10 +191,43 @@ export async function GET(req: Request): Promise<Response> {
   if (!categories.length) {
     return Response.json({ success: false, error: 'Aucune rubrique disponible' }, { status: 500 })
   }
-  const validCategory = (id: number) =>
-    categories.some((c) => c.id === id) ? id : categories[0].id
   const categoryBySlug = (slug?: string) =>
     slug ? categories.find((c) => c.slug === slug) : undefined
+
+  // Quota de l'édition : 2 articles par rubrique du groupe, moins ceux déjà créés par l'IA
+  // depuis le début de l'édition (une relance complète sans publier en double).
+  const groupCategories = GROUP_CONFIG[group].categories
+    .map((slug) => categoryBySlug(slug))
+    .filter((c): c is CategoryChoice => Boolean(c))
+  const editionStart = new Date(Date.now() - EDITION_WINDOW_HOURS * 3_600_000).toISOString()
+  const remaining = new Map<number, number>()
+  const quotas: Record<string, { target: number; alreadyDone: number; created: number }> = {}
+  for (const c of groupCategories) {
+    const done = await payload.count({
+      collection: 'articles',
+      overrideAccess: true,
+      where: {
+        and: [
+          { category: { equals: c.id } },
+          { sourceUrl: { exists: true } },
+          { createdAt: { greater_than: editionStart } },
+        ],
+      },
+    })
+    remaining.set(c.id, Math.max(0, EDITION_QUOTA - done.totalDocs))
+    quotas[c.slug] = { target: EDITION_QUOTA, alreadyDone: done.totalDocs, created: 0 }
+  }
+  const openCategories = () => groupCategories.filter((c) => (remaining.get(c.id) ?? 0) > 0)
+  const remainingTotal = () => [...remaining.values()].reduce((a, b) => a + b, 0)
+  if (!groupCategories.length) {
+    return Response.json(
+      {
+        success: false,
+        error: `Rubriques introuvables : ${GROUP_CONFIG[group].categories.join(', ')}`,
+      },
+      { status: 500 },
+    )
+  }
 
   const summary = {
     totalChecked: 0,
@@ -156,6 +240,7 @@ export async function GET(req: Request): Promise<Response> {
     withCover: 0,
     withVideo: 0,
     aiCalls: 0,
+    une: 0,
   }
   const usage: Usage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0 }
   const usedPhotos = new Set<string>()
@@ -169,7 +254,11 @@ export async function GET(req: Request): Promise<Response> {
   }[] = []
 
   // 1. Collecte des médias du groupe en parallèle.
-  const collected = await Promise.allSettled(groupSources.map((s) => collectSource(s)))
+  // (rien à lire si l'édition est déjà complète, par exemple lors d'une relance).
+  const collected =
+    remainingTotal() === 0
+      ? []
+      : await Promise.allSettled(groupSources.map((s) => collectSource(s)))
 
   const queues: SourceItem[][] = []
   collected.forEach((res, i) => {
@@ -199,6 +288,22 @@ export async function GET(req: Request): Promise<Response> {
       details.push({ ...base, status: 'filtered', reason: `rubrique exclue : ${excluded}` })
       return false
     }
+    // Rubrique devinée d'après l'adresse et le flux : inutile d'appeler l'IA si elle est complète
+    // (ou, pour les médias sénégalais généralistes, si c'est du sport : traité par wiwsport et DSPORTS).
+    if (!item.source.category) {
+      const hint = categoryBySlug(guessCategory(item) ?? undefined)
+      if (hint && !openCategories().some((c) => c.id === hint.id)) {
+        summary.skippedFiltered++
+        details.push({
+          ...base,
+          status: 'filtered',
+          reason: groupCategories.some((c) => c.id === hint.id)
+            ? `rubrique ${hint.name} déjà complète`
+            : `rubrique ${hint.name} alimentée par d'autres médias`,
+        })
+        return false
+      }
+    }
     if (await isDuplicate(payload, item.url)) {
       summary.skippedDuplicates++
       details.push({ ...base, status: 'duplicate' })
@@ -211,7 +316,7 @@ export async function GET(req: Request): Promise<Response> {
       details.push({ ...base, status: 'duplicate', reason: `même sujet que « ${sameEvent} »` })
       return false
     }
-    if (summary.created >= MAX_CREATED_PER_RUN) {
+    if (remainingTotal() <= 0 || summary.aiCalls >= MAX_AI_CALLS) {
       summary.notProcessed++
       details.push({ ...base, status: 'not_processed', reason: 'plafond atteint' })
       return false
@@ -223,13 +328,19 @@ export async function GET(req: Request): Promise<Response> {
       return false
     }
     const forcedCategory = categoryBySlug(item.source.category)
+    const open = openCategories()
+    if (!open.length) {
+      summary.notProcessed++
+      details.push({ ...base, status: 'not_processed', reason: 'rubriques complètes' })
+      return false
+    }
     summary.aiCalls++
     const result = await rewriteArticle({
       source: item.source,
       url: item.url,
       title: item.title,
       text,
-      categories,
+      categories: open,
       recentTitles,
       forcedCategory,
     })
@@ -244,12 +355,25 @@ export async function GET(req: Request): Promise<Response> {
       details.push({ ...base, status: 'filtered', reason: result.reason })
       return false
     }
-    if (summary.created >= MAX_CREATED_PER_RUN) {
-      summary.notProcessed++
-      details.push({ ...base, status: 'not_processed', reason: 'plafond atteint' })
+    const categoryId = forcedCategory?.id ?? result.categoryId
+    const category = groupCategories.find((c) => c.id === categoryId)
+    if (!category) {
+      summary.skippedFiltered++
+      details.push({ ...base, status: 'filtered', reason: 'hors rubriques ouvertes' })
       return false
     }
-    summary.created++ // réservé avant l'écriture, pour respecter le plafond entre médias
+    if ((remaining.get(category.id) ?? 0) <= 0) {
+      summary.notProcessed++
+      details.push({
+        ...base,
+        status: 'not_processed',
+        reason: `rubrique ${category.name} complète`,
+      })
+      return false
+    }
+    // Place réservée avant l'écriture, pour respecter le quota entre médias traités en parallèle.
+    remaining.set(category.id, (remaining.get(category.id) ?? 0) - 1)
+    summary.created++
     try {
       // Photo sous licence libre ; son absence n'empêche pas de créer le brouillon.
       let cover: number | null = null
@@ -269,10 +393,11 @@ export async function GET(req: Request): Promise<Response> {
       }
       const doc = await payload.create({
         collection: 'articles',
-        draft: true,
+        draft: !publish,
         overrideAccess: true,
         data: {
-          _status: 'draft',
+          _status: publish ? 'published' : 'draft',
+          ...(publish ? { publishedAt: new Date().toISOString() } : {}),
           title: result.title,
           slug: await uniqueSlug(payload, result.title),
           excerpt: result.excerpt,
@@ -282,12 +407,13 @@ export async function GET(req: Request): Promise<Response> {
             { name: item.source.name, url: item.url },
             videos,
           ),
-          category: forcedCategory?.id ?? validCategory(result.categoryId),
+          category: category.id,
           sourceName: item.source.name,
           sourceUrl: item.url,
           ...(cover ? { cover } : {}),
         },
       })
+      quotas[category.slug].created++
       if (cover) summary.withCover++
       if (videos.length) summary.withVideo++
       recentTitles.push(result.title)
@@ -302,70 +428,71 @@ export async function GET(req: Request): Promise<Response> {
       return true
     } catch (err) {
       summary.created--
+      remaining.set(category.id, (remaining.get(category.id) ?? 0) + 1)
       throw err
     }
   }
 
-  const processQueue = async (queue: SourceItem[]) => {
-    let createdHere = 0
-    for (const item of queue) {
-      if (createdHere >= MAX_PER_SOURCE) break
-      if (summary.created >= MAX_CREATED_PER_RUN || timeLeft() <= 0) {
-        summary.notProcessed++
-        details.push({
-          source: item.source.name,
-          title: item.title,
-          url: item.url,
-          status: 'not_processed',
-          reason: timeLeft() <= 0 ? 'temps écoulé (repris au prochain passage)' : 'plafond atteint',
-        })
-        continue
-      }
-      try {
-        if (await processOne(item)) createdHere++
-      } catch (err) {
-        summary.errors++
-        details.push({
-          source: item.source.name,
-          title: item.title,
-          url: item.url,
-          status: 'error',
-          reason: errorMessage(err),
-        })
-        payload.logger.error(
-          `Rédaction IA — ${item.source.name} — ${item.url} : ${errorMessage(err)}`,
-        )
-      }
+  // Articles traités par média (plafond MAX_PER_SOURCE).
+  const createdBySource = new Map<string, number>()
+  const processItem = async (item: SourceItem) => {
+    const name = item.source.name
+    if ((createdBySource.get(name) ?? 0) >= MAX_PER_SOURCE) return
+    if (remainingTotal() <= 0 || timeLeft() <= 0 || summary.aiCalls >= MAX_AI_CALLS) {
+      summary.notProcessed++
+      details.push({
+        source: name,
+        title: item.title,
+        url: item.url,
+        status: 'not_processed',
+        reason:
+          remainingTotal() <= 0
+            ? 'rubriques complètes'
+            : timeLeft() <= 0
+              ? 'temps écoulé (repris au prochain passage)'
+              : 'plafond d’appels à l’IA atteint',
+      })
+      return
+    }
+    try {
+      if (await processOne(item)) createdBySource.set(name, (createdBySource.get(name) ?? 0) + 1)
+    } catch (err) {
+      summary.errors++
+      details.push({
+        source: name,
+        title: item.title,
+        url: item.url,
+        status: 'error',
+        reason: errorMessage(err),
+      })
+      payload.logger.error(`Rédaction IA — ${name} — ${item.url} : ${errorMessage(err)}`)
     }
   }
 
-  // Titres des brouillons IA récents, pour ne pas traiter deux fois le même événement.
+  // Titres des articles récents (IA ou rédaction, publiés ou non), pour ne pas traiter
+  // deux fois le même événement.
   const recent = await payload.find({
     collection: 'articles',
     draft: true,
     overrideAccess: true,
     where: {
-      and: [
-        { sourceUrl: { exists: true } },
-        {
-          createdAt: {
-            greater_than: new Date(Date.now() - RECENT_DAYS * 86_400_000).toISOString(),
-          },
-        },
-      ],
+      createdAt: {
+        greater_than: new Date(Date.now() - RECENT_DAYS * 86_400_000).toISOString(),
+      },
     },
     sort: '-createdAt',
-    limit: 80,
+    limit: 200,
     depth: 0,
     pagination: false,
     select: { title: true },
   })
-  const recentTitles = recent.docs.map((d) => d.title)
+  const recentTitles = recent.docs.map((d) => d.title).filter(Boolean)
 
-  const pending = [...queues]
+  const pending = rankItems(queues)
+  summary.une = pending.filter((it) => isUne(it.categories)).length
   await Promise.all(
     Array.from({ length: Math.min(CONCURRENCY, pending.length) }, async () => {
-      for (let q = pending.shift(); q; q = pending.shift()) await processQueue(q)
+      for (let it = pending.shift(); it; it = pending.shift()) await processItem(it)
     }),
   )
 
@@ -387,7 +514,6 @@ export async function GET(req: Request): Promise<Response> {
         and: [
           { sourceUrl: { exists: true } },
           { cover: { exists: false } },
-          { _status: { equals: 'draft' } },
           {
             createdAt: {
               greater_than: new Date(Date.now() - RECENT_DAYS * 86_400_000).toISOString(),
@@ -395,7 +521,7 @@ export async function GET(req: Request): Promise<Response> {
           },
         ],
       },
-      limit: MAX_CREATED_PER_RUN,
+      limit: 20,
       depth: 0,
       pagination: false,
     })
@@ -422,7 +548,7 @@ export async function GET(req: Request): Promise<Response> {
           await payload.update({
             collection: 'articles',
             id: doc.id,
-            draft: true,
+            draft: doc._status !== 'published',
             overrideAccess: true,
             data: { ...(found ? { cover: found.id } : {}), ...(content ? { content } : {}) },
           })
@@ -442,13 +568,17 @@ export async function GET(req: Request): Promise<Response> {
   }
 
   payload.logger.info(
-    `Rédaction IA (${group}) : ${summary.created} brouillon(s) créé(s) en ${Math.round((Date.now() - startedAt) / 1000)} s`,
+    `Rédaction IA (${group}) : ${summary.created} article(s) ${publish ? 'publié(s)' : 'en brouillon'} en ${Math.round((Date.now() - startedAt) / 1000)} s`,
   )
   return Response.json({
     success: true,
     group,
+    mode: publish ? 'publish' : 'draft',
     durationMs: Date.now() - startedAt,
     summary: { ...summary, estimatedCostUsd: Number(costUsd(usage).toFixed(4)) },
+    quotas,
+    remainingTotal: remainingTotal(),
+    timedOut: timeLeft() <= 0,
     usage,
     sources,
     details,
