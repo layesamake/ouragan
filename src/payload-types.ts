@@ -189,6 +189,7 @@ export interface Article {
   commentsCount?: number | null;
   author?: (number | null) | Author;
   searchText?: string | null;
+  hasVideo?: boolean | null;
   /**
    * Généré automatiquement si laissé vide.
    */
@@ -215,6 +216,7 @@ export interface Media {
    */
   alt?: string | null;
   credit?: string | null;
+  _objectKey?: string | null;
   updatedAt: string;
   createdAt: string;
   url?: string | null;
@@ -524,6 +526,7 @@ export interface ArticlesSelect<T extends boolean = true> {
   commentsCount?: T;
   author?: T;
   searchText?: T;
+  hasVideo?: T;
   slug?: T;
   sourceName?: T;
   sourceUrl?: T;
@@ -581,6 +584,7 @@ export interface LiveEntriesSelect<T extends boolean = true> {
 export interface MediaSelect<T extends boolean = true> {
   alt?: T;
   credit?: T;
+  _objectKey?: T;
   updatedAt?: T;
   createdAt?: T;
   url?: T;

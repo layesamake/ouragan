@@ -6,6 +6,7 @@ import { LiveBanner } from '../../components/LiveBanner'
 import { RadiosBlock } from '../../components/RadiosBlock'
 import { SectionTitle } from '../../components/SectionTitle'
 import { Ticker } from '../../components/Ticker'
+import { isVideoCategory } from '../../lib/format'
 import { getArticles, getCategories } from '../../lib/queries'
 
 // Page mise en cache (ISR) : régénérée au plus toutes les 60 s, et immédiatement
@@ -33,8 +34,14 @@ export default async function HomePage() {
   const blocks = await Promise.all(
     homeCategories.map(async (category) => ({
       category,
-      articles: (await getArticles({ categoryId: category.id, limit: 4, excludeIds: usedIds }))
-        .docs,
+      articles: (
+        await getArticles({
+          categoryId: category.id,
+          withVideos: isVideoCategory(category),
+          limit: 4,
+          excludeIds: usedIds,
+        })
+      ).docs,
     })),
   )
 

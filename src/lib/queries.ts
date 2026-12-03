@@ -67,6 +67,8 @@ type ListOptions = {
   limit?: number
   page?: number
   categoryId?: number | string
+  /** Rubrique Vidéos : y ajouter les articles des autres rubriques qui contiennent une vidéo. */
+  withVideos?: boolean
   featured?: boolean
   breaking?: boolean
   excludeIds?: (number | string)[]
@@ -76,6 +78,7 @@ export const getArticles = async ({
   limit = 10,
   page = 1,
   categoryId,
+  withVideos,
   featured,
   breaking,
   excludeIds,
@@ -83,7 +86,13 @@ export const getArticles = async ({
   const payload = await buildSafe(() => getClient(), null)
   if (!payload) return emptyPage(limit, page)
   const and: Record<string, unknown>[] = [published()]
-  if (categoryId !== undefined) and.push({ category: { equals: categoryId } })
+  if (categoryId !== undefined) {
+    and.push(
+      withVideos
+        ? { or: [{ category: { equals: categoryId } }, { hasVideo: { equals: true } }] }
+        : { category: { equals: categoryId } },
+    )
+  }
   if (featured !== undefined) and.push({ featured: { equals: featured } })
   if (breaking !== undefined) and.push({ breaking: { equals: breaking } })
   if (excludeIds?.length) and.push({ id: { not_in: excludeIds } })

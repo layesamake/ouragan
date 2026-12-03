@@ -1,35 +1,13 @@
-import type {
-  SerializedEditorState,
-  SerializedLexicalNode,
-} from '@payloadcms/richtext-lexical/lexical'
+import type { SerializedEditorState } from '@payloadcms/richtext-lexical/lexical'
 import { type JSXConvertersFunction, RichText } from '@payloadcms/richtext-lexical/react'
 
-import { getVideoEmbed } from '../lib/videoEmbed'
+import { type LexicalNode, paragraphVideoUrl } from '../lib/videoEmbed'
 import { VideoEmbed } from './VideoEmbed'
-
-type Node = SerializedLexicalNode & {
-  children?: Node[]
-  text?: string
-  fields?: { url?: string }
-}
-
-/** Un paragraphe qui ne contient qu'un lien vidéo est affiché comme un lecteur. */
-const videoUrlOfParagraph = (node: Node): string | null => {
-  const kids = (node.children || []).filter((c) => !(c.type === 'text' && !c.text?.trim()))
-  if (kids.length !== 1) return null
-  const only = kids[0]
-  if (only.type === 'text') return getVideoEmbed(only.text) ? only.text!.trim() : null
-  if (only.type === 'link' || only.type === 'autolink') {
-    const url = only.fields?.url
-    return url && getVideoEmbed(url) ? url : null
-  }
-  return null
-}
 
 const converters: JSXConvertersFunction = ({ defaultConverters }) => ({
   ...defaultConverters,
   paragraph: (args) => {
-    const url = videoUrlOfParagraph(args.node as Node)
+    const url = paragraphVideoUrl(args.node as LexicalNode)
     if (url) return <VideoEmbed url={url} />
     const fallback = defaultConverters.paragraph
     return typeof fallback === 'function' ? fallback(args) : null

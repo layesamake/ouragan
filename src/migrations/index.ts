@@ -8,6 +8,7 @@ import * as migration_20261126_153638_media_alt_facultatif from './20261126_1536
 import * as migration_20261126_154749_reseaux_sociaux from './20261126_154749_reseaux_sociaux';
 import * as migration_20261126_173647_sources_articles from './20261126_173647_sources_articles';
 import * as migration_20261127_082125_recherche_articles from './20261127_082125_recherche_articles';
+import * as migration_20261203_183811_video_articles from './20261203_183811_video_articles';
 
 export const migrations = [
   {
@@ -58,6 +59,11 @@ export const migrations = [
   {
     up: migration_20261127_082125_recherche_articles.up,
     down: migration_20261127_082125_recherche_articles.down,
-    name: '20261127_082125_recherche_articles'
+    name: '20261127_082125_recherche_articles',
+  },
+  {
+    up: migration_20261203_183811_video_articles.up,
+    down: migration_20261203_183811_video_articles.down,
+    name: '20261203_183811_video_articles'
   },
 ];

@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation'
 import { ArticleCard } from './ArticleCard'
 import { LatestList } from './LatestList'
 import { SectionTitle } from './SectionTitle'
+import { asCategory, isVideoCategory } from '../lib/format'
 import { getArticles, getCategoryBySlug } from '../lib/queries'
 
 const PER_PAGE = 13
@@ -27,12 +28,17 @@ export async function CategoryView({ slug, page }: { slug: string; page: number 
   const category = await getCategoryBySlug(slug)
   if (!category) notFound()
 
+  // Rubrique Vidéos : ses articles + ceux des autres rubriques qui contiennent une vidéo.
+  const withVideos = isVideoCategory(category)
   const [res, latest] = await Promise.all([
-    getArticles({ categoryId: category.id, limit: PER_PAGE, page }),
+    getArticles({ categoryId: category.id, withVideos, limit: PER_PAGE, page }),
     getArticles({ limit: 10 }),
   ])
   if (page > 1 && res.docs.length === 0) notFound()
   const [lead, ...rest] = res.docs
+  // Dans Vidéos, un article venu d'une autre rubrique garde l'étiquette de sa rubrique.
+  const showTag = (a: (typeof res.docs)[number]) =>
+    withVideos && asCategory(a.category)?.id !== category.id
 
   return (
     <div className="container layout">
@@ -42,11 +48,11 @@ export async function CategoryView({ slug, page }: { slug: string; page: number 
 
         {!lead && <p className="empty">Aucun article dans cette rubrique pour le moment.</p>}
         {lead && page === 1 && (
-          <ArticleCard article={lead} variant="hero" showCategory={false} priority />
+          <ArticleCard article={lead} variant="hero" showCategory={showTag(lead)} priority />
         )}
         <div className="grid-cards">
           {(page === 1 ? rest : res.docs).map((a) => (
-            <ArticleCard key={a.id} article={a} variant="card" showCategory={false} />
+            <ArticleCard key={a.id} article={a} variant="card" showCategory={showTag(a)} />
           ))}
         </div>
 

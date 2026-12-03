@@ -72,7 +72,12 @@ export default async function ArticlePage({ params }: Props) {
 
   const [related, latest, comments] = await Promise.all([
     category
-      ? getArticles({ categoryId: category.id, limit: 4, excludeIds: [article.id] })
+      ? getArticles({
+          categoryId: category.id,
+          withVideos: isVideoCategory(category),
+          limit: 4,
+          excludeIds: [article.id],
+        })
       : Promise.resolve(null),
     getArticles({ limit: 10, excludeIds: [article.id] }),
     getComments(article.id),
