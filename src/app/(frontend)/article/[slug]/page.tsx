@@ -18,7 +18,6 @@ import {
   imageUrl,
   isVideoCategory,
 } from '../../../../lib/format'
-import { formatComments, formatViews } from '../../../../lib/format'
 import {
   getArticleBySlug,
   getArticlePreview,
@@ -130,10 +129,6 @@ export default async function ArticlePage({ params }: Props) {
             <time dateTime={article.publishedAt || undefined}>
               {formatDateTime(article.publishedAt)}
             </time>
-            {' · '}
-            {formatViews(article.views)}
-            {' · '}
-            <a href="#commentaires">{formatComments(comments.length)}</a>
             {!preview && <ViewBeacon id={article.id} />}
           </p>
           <ShareBar url={`${siteUrl}/article/${article.slug}`} title={article.title} />
