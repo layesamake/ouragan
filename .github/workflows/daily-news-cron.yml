@@ -1,13 +1,22 @@
-# Rédaction IA quotidienne : chaque jour à 10 h 00 GMT (heure de Dakar),
-# GitHub appelle la route qui prépare les brouillons d'articles.
+# Rédaction IA : deux éditions par jour, à 9 h 00 et 18 h 00 GMT (heure de Dakar).
+# À chaque édition, GitHub appelle la route qui recherche et PUBLIE 2 articles par rubrique
+# (Politique, Économie, Société, Culture, Sports, Afrique, International), à la une d'abord.
+# GitHub peut lancer une tâche planifiée avec quelques minutes de retard.
 # Secret requis : CRON_SECRET (Settings → Secrets and variables → Actions).
 # Variable facultative : SITE_URL (par défaut https://ouragan.sn).
 name: Rédaction IA quotidienne
 
 on:
   schedule:
-    - cron: '0 10 * * *'
+    - cron: '0 9 * * *' # édition du matin
+    - cron: '0 18 * * *' # édition du soir
   workflow_dispatch: # bouton « Run workflow » pour lancer à la main
+    inputs:
+      mode:
+        description: 'publish = publier directement, draft = brouillons à relire'
+        type: choice
+        options: [publish, draft]
+        default: publish
 
 concurrency:
   group: daily-news
@@ -16,34 +25,44 @@ concurrency:
 jobs:
   generate-news:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Préparer les brouillons
+      - name: Rechercher et publier les articles
         env:
           SITE_URL: ${{ vars.SITE_URL || 'https://ouragan.sn' }}
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          MODE: ${{ inputs.mode || 'publish' }}
         run: |
           if [ -z "$CRON_SECRET" ]; then
             echo "::error::Le secret CRON_SECRET n'est pas défini dans GitHub."
             exit 1
           fi
-          echo "### Rédaction IA" >> "$GITHUB_STEP_SUMMARY"
+          publish=0; [ "$MODE" = "publish" ] && publish=1
+          echo "### Rédaction IA (mode ${MODE})" >> "$GITHUB_STEP_SUMMARY"
           failed=0
           # Un appel par groupe de médias (Cloudflare coupe chaque requête à 100 s).
-          for group in senegal afrique international; do
-            echo "::group::Groupe ${group}"
-            status=$(curl -sS -o "response-${group}.json" -w '%{http_code}' --max-time 120 \
-              -X GET "${SITE_URL}/api/cron/generate-news?group=${group}" \
-              -H "Authorization: Bearer ${CRON_SECRET}") || status=000
-            echo "Code HTTP : $status"
-            head -c 20000 "response-${group}.json" 2>/dev/null || true; echo
-            echo "::endgroup::"
-            echo "#### ${group} (HTTP ${status})" >> "$GITHUB_STEP_SUMMARY"
-            if [ "$status" != "200" ]; then
-              echo "::error::La rédaction IA (${group}) a répondu $status."
-              failed=1
-              continue
-            fi
-            jq -r '.summary | to_entries[] | "- \(.key) : \(.value)"' "response-${group}.json" >> "$GITHUB_STEP_SUMMARY" || true
+          # Si le temps manque avant d'avoir rempli les rubriques, un 2e appel complète
+          # (les articles déjà créés pendant l'édition comptent dans le quota : pas de doublon).
+          for group in senegal sport afrique international; do
+            for attempt in 1 2; do
+              echo "::group::Groupe ${group} (passage ${attempt})"
+              out="response-${group}-${attempt}.json"
+              status=$(curl -sS -o "$out" -w '%{http_code}' --max-time 120 \
+                -X GET "${SITE_URL}/api/cron/generate-news?group=${group}&publish=${publish}" \
+                -H "Authorization: Bearer ${CRON_SECRET}") || status=000
+              echo "Code HTTP : $status"
+              head -c 20000 "$out" 2>/dev/null || true; echo
+              echo "::endgroup::"
+              echo "#### ${group}, passage ${attempt} (HTTP ${status})" >> "$GITHUB_STEP_SUMMARY"
+              if [ "$status" != "200" ]; then
+                echo "::error::La rédaction IA (${group}) a répondu $status."
+                failed=1
+                break
+              fi
+              jq -r '.summary | to_entries[] | "- \(.key) : \(.value)"' "$out" >> "$GITHUB_STEP_SUMMARY" || true
+              jq -r '.quotas | to_entries[] | "- rubrique \(.key) : \(.value.alreadyDone + .value.created)/\(.value.target)"' "$out" >> "$GITHUB_STEP_SUMMARY" || true
+              again=$(jq -r 'if .timedOut and .remainingTotal > 0 then "1" else "0" end' "$out" 2>/dev/null || echo 0)
+              [ "$again" = "1" ] || break
+            done
           done
           exit $failed

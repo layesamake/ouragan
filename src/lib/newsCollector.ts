@@ -16,6 +16,8 @@ export type SourceItem = {
   contentHtml?: string
   /** Photo de l'article annoncée par le flux (enclosure, media:content). */
   imageUrl?: string
+  /** Position du lien sur la page d'accueil du média (0 = tout en haut, donc à la une). */
+  homepageRank?: number
 }
 
 /** Au-delà, le texte fourni par le flux suffit : pas besoin d'ouvrir la page. */
@@ -249,19 +251,37 @@ async function fromHomepage(source: NewsSource): Promise<SourceItem[]> {
   return items
 }
 
-/** Derniers articles d'un média : flux RSS, ou page d'accueil si le flux ne répond pas. */
+/**
+ * Derniers articles d'un média : flux RSS, ou page d'accueil si le flux ne répond pas.
+ * La page d'accueil est lue dans tous les cas : l'ordre de ses liens dit ce que le média
+ * met à la une (homepageRank), pour traiter ces articles en premier.
+ */
 export async function collectSource(
   source: NewsSource,
 ): Promise<{ items: SourceItem[]; via: 'rss' | 'html'; rssError?: string }> {
+  const homepage = fromHomepage(source)
+  homepage.catch(() => undefined) // évite un rejet non suivi si le flux suffit
+  let items: SourceItem[]
+  let via: 'rss' | 'html' = 'rss'
+  let rssError: string | undefined
   try {
-    const items = await fromRss(source)
-    if (items.length) return { items, via: 'rss' }
-    throw new Error('flux vide')
+    items = await fromRss(source)
+    if (!items.length) throw new Error('flux vide')
   } catch (err) {
-    const rssError = errorMessage(err)
-    const items = await fromHomepage(source)
-    return { items, via: 'html', rssError }
+    rssError = errorMessage(err)
+    items = await homepage
+    via = 'html'
   }
+  try {
+    const ranks = new Map((await homepage).map((it, i) => [it.url, i]))
+    for (const it of items) {
+      const rank = ranks.get(it.url)
+      if (rank !== undefined) it.homepageRank = rank
+    }
+  } catch {
+    // page d'accueil illisible : on garde l'ordre du flux
+  }
+  return { items, via, rssError }
 }
 
 /** Texte brut d'un fragment HTML, paragraphes séparés par une ligne vide. */
