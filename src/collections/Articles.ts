@@ -194,7 +194,8 @@ export const Articles: CollectionConfig = {
       defaultValue: false,
       admin: {
         position: 'sidebar',
-        description: 'Dans le bandeau défilant « En direct ».',
+        description:
+          'Dans le bandeau défilant « En direct ». Politique, Société et Sports : cochée chaque matin pour les articles les plus lus de la semaine.',
       },
     },
     {
