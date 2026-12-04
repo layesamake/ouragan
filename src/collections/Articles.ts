@@ -7,6 +7,7 @@ import { PasteMediaFeature } from '../components/admin/editor/PasteMediaFeature'
 import { revalidateAfterChange, revalidateAfterDelete } from '../hooks/revalidate'
 import { foldForSearch, lexicalToText } from '../lib/lexicalText'
 import { publicArticlesWhere } from '../lib/publicWhere'
+import { contentHasVideo } from '../lib/videoEmbed'
 
 import { slugField } from './slugField'
 
@@ -268,6 +269,18 @@ export const Articles: CollectionConfig = {
                 .join(' '),
             ),
         ],
+      },
+    },
+    {
+      // Coché tout seul quand le texte contient une vidéo (bloc Vidéo ou lien YouTube, Facebook,
+      // TikTok… seul sur sa ligne) : l'article apparaît alors dans sa rubrique ET dans Vidéos.
+      name: 'hasVideo',
+      type: 'checkbox',
+      defaultValue: false,
+      index: true,
+      admin: { hidden: true },
+      hooks: {
+        beforeChange: [({ siblingData }) => contentHasVideo(siblingData?.content)],
       },
     },
     slugField('title'),

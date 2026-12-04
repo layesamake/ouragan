@@ -81,7 +81,7 @@ export function ArticleCard({
               priority={priority}
               fetchPriority={priority ? 'high' : undefined}
             />
-            {isVideoCategory(category) && (
+            {(article.hasVideo || isVideoCategory(category)) && (
               <PlayBadge size={variant === 'hero' ? 'lg' : big ? 'md' : 'sm'} />
             )}
           </Link>

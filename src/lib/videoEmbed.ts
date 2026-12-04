@@ -103,3 +103,45 @@ export function getVideoEmbed(raw?: string | null): VideoEmbed | null {
 
   return null
 }
+
+export type LexicalNode = {
+  type?: string
+  text?: string
+  children?: LexicalNode[]
+  fields?: { url?: string; blockType?: string }
+  root?: LexicalNode
+}
+
+/**
+ * Un paragraphe qui ne contient qu'un lien vidéo (texte ou lien) est affiché comme un lecteur :
+ * renvoie ce lien, sinon null.
+ */
+export function paragraphVideoUrl(node: LexicalNode): string | null {
+  const kids = (node.children || []).filter((c) => !(c.type === 'text' && !c.text?.trim()))
+  if (kids.length !== 1) return null
+  const only = kids[0]
+  if (only.type === 'text') return getVideoEmbed(only.text) ? only.text!.trim() : null
+  if (only.type === 'link' || only.type === 'autolink') {
+    const url = only.fields?.url
+    return url && getVideoEmbed(url) ? url : null
+  }
+  return null
+}
+
+/**
+ * Le texte d'un article (contenu Lexical) contient-il une vidéo affichée comme lecteur ?
+ * Bloc « Vidéo », ou paragraphe réduit à un lien YouTube, Facebook, TikTok…
+ * Sert à classer automatiquement l'article dans la rubrique Vidéos.
+ */
+export function contentHasVideo(content: unknown): boolean {
+  const walk = (node: LexicalNode | undefined): boolean => {
+    if (!node || typeof node !== 'object') return false
+    if (node.root) return walk(node.root)
+    if (node.type === 'block' && node.fields?.blockType === 'video') {
+      return Boolean(getVideoEmbed(node.fields.url))
+    }
+    if (node.type === 'paragraph' && paragraphVideoUrl(node)) return true
+    return Array.isArray(node.children) && node.children.some(walk)
+  }
+  return walk(content as LexicalNode)
+}
