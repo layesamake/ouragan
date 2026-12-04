@@ -1,0 +1,44 @@
+# Flash info automatique : chaque jour à 7 h 00 GMT (heure de Dakar), le bandeau « En direct »
+# reprend les articles les plus lus de Politique, Société et Sports des 7 derniers jours
+# (8 au plus, 3 par rubrique). Les articles sortis du classement perdent la case Flash info.
+# GitHub peut lancer une tâche planifiée avec quelques minutes de retard.
+# Secret requis : CRON_SECRET (le même que pour la rédaction IA).
+# Variable facultative : SITE_URL (par défaut https://ouragan.sn).
+name: Flash info quotidien
+
+on:
+  schedule:
+    - cron: '0 7 * * *'
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: 'Voir la sélection sans rien changer'
+        type: boolean
+        default: false
+
+jobs:
+  flash-info:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Mettre à jour le bandeau Flash info
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://ouragan.sn' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          DRY: ${{ inputs.dry && '1' || '0' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::Le secret CRON_SECRET n'est pas défini dans GitHub."
+            exit 1
+          fi
+          status=$(curl -sS -o response.json -w '%{http_code}' --max-time 90 \
+            "${SITE_URL}/api/cron/flash-info?dry=${DRY}" \
+            -H "Authorization: Bearer ${CRON_SECRET}") || status=000
+          echo "Code HTTP : $status"
+          cat response.json 2>/dev/null; echo
+          {
+            echo "### Flash info (HTTP ${status})"
+            jq -r '.selected[]? | "- \(.category) : \(.title) (\(.views) lectures)"' response.json || true
+            jq -r '"Ajoutés : \(.added | length), retirés : \(.removed | length)"' response.json || true
+          } >> "$GITHUB_STEP_SUMMARY"
+          [ "$status" = "200" ] || { echo "::error::La route Flash info a répondu $status."; exit 1; }

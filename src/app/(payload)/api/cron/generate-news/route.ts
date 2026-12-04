@@ -1,5 +1,3 @@
-import { timingSafeEqual } from 'node:crypto'
-
 import type { Payload, Where } from 'payload'
 
 import { ensureDefaultCategories } from '@/lib/defaultCategories'
@@ -31,6 +29,7 @@ import {
   type CategoryChoice,
   type Usage,
 } from '@/lib/newsWriter'
+import { isAuthorized } from '@/lib/cronAuth'
 import { errorMessage } from '@/lib/format'
 import { getClient } from '@/lib/queries'
 import { slugify } from '@/lib/slugify'
@@ -74,16 +73,6 @@ type Detail = {
   cover?: string
   /** Vidéos de l'article d'origine intégrées au brouillon. */
   videos?: string[]
-}
-
-function isAuthorized(req: Request): boolean {
-  const secret = process.env.CRON_SECRET
-  if (!secret) return false
-  const given = req.headers.get('authorization') || ''
-  const expected = `Bearer ${secret}`
-  const a = Buffer.from(given)
-  const b = Buffer.from(expected)
-  return a.length === b.length && timingSafeEqual(a, b)
 }
 
 /** Un article (brouillon compris) correspond-il déjà à ce critère ? */
