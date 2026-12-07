@@ -12,7 +12,7 @@ import {
 } from '@/lib/newsCollector'
 import {
   EDITION_QUOTA,
-  EDITION_WINDOW_HOURS,
+  editionStart,
   excludedBy,
   GROUP_CONFIG,
   guessCategory,
@@ -184,11 +184,11 @@ export async function GET(req: Request): Promise<Response> {
     slug ? categories.find((c) => c.slug === slug) : undefined
 
   // Quota de l'édition : 2 articles par rubrique du groupe, moins ceux déjà créés par l'IA
-  // depuis le début de l'édition (une relance complète sans publier en double).
+  // depuis le début de l'édition, 9 h ou 18 h GMT (un lancement tardif ne publie rien en double).
   const groupCategories = GROUP_CONFIG[group].categories
     .map((slug) => categoryBySlug(slug))
     .filter((c): c is CategoryChoice => Boolean(c))
-  const editionStart = new Date(Date.now() - EDITION_WINDOW_HOURS * 3_600_000).toISOString()
+  const since = editionStart().toISOString()
   const remaining = new Map<number, number>()
   const quotas: Record<string, { target: number; alreadyDone: number; created: number }> = {}
   for (const c of groupCategories) {
@@ -199,7 +199,7 @@ export async function GET(req: Request): Promise<Response> {
         and: [
           { category: { equals: c.id } },
           { sourceUrl: { exists: true } },
-          { createdAt: { greater_than: editionStart } },
+          { createdAt: { greater_than_equal: since } },
         ],
       },
     })

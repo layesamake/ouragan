@@ -70,7 +70,7 @@ Quatre groupes de médias, un appel chacun (Cloudflare coupe chaque requête à 
 | `afrique` | Jeune Afrique, BBC Afrique, RFI, Sputnik Afrique | Afrique |
 | `international` | La Presse, BFMTV, TASS, IRNA | International |
 
-Les articles créés par l'IA depuis moins de 6 h comptent dans le quota de l'édition : relancer un groupe complète les rubriques sans rien publier en double (le workflow relance seul un groupe interrompu faute de temps).
+Le quota se compte par édition, en GMT : tous les articles créés par l'IA depuis 9 h 00 (édition du matin) ou depuis 18 h 00 (édition du soir, jusqu'à 9 h le lendemain) en font partie. Un lancement en retard, une relance ou un second déclencheur (GitHub et cron-job.org) ne publie donc jamais de deuxième série : il complète seulement les rubriques encore incomplètes (le workflow relance seul un groupe interrompu faute de temps).
 
 Économie de crédits : consigne mise en cache, réflexion désactivée, texte source limité à 4 000 caractères, seuls les titres récents proches du sujet sont envoyés, et les doublons évidents sont écartés sans appel à l'IA. Le rapport JSON donne `aiCalls`, les jetons consommés (`usage`) et `estimatedCostUsd`.
 

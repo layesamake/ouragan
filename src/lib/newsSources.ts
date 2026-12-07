@@ -197,11 +197,27 @@ export const sourcesOf = (group: NewsGroup): NewsSource[] =>
 
 /** Articles publiés par rubrique à chaque édition (9 h et 18 h). */
 export const EDITION_QUOTA = 2
+/** Heures (GMT) de début des éditions, dans l'ordre. */
+export const EDITION_HOURS_UTC = [9, 18]
+
 /**
- * Durée d'une édition : les articles IA créés depuis moins longtemps comptent dans le quota.
- * Relancer le passage dans ce délai complète donc les rubriques sans rien publier en double.
+ * Début de l'édition en cours, en GMT : 9 h 00 le matin, 18 h 00 le soir ; avant 9 h, c'est
+ * encore l'édition de la veille à 18 h. Tous les articles IA créés depuis comptent dans le
+ * quota : un lancement en retard (GitHub part parfois avec plusieurs heures de décalage) ou
+ * une relance ne publie donc jamais une deuxième série dans la même édition.
  */
-export const EDITION_WINDOW_HOURS = 6
+export function editionStart(now = new Date()): Date {
+  const start = new Date(now)
+  start.setUTCMinutes(0, 0, 0)
+  const past = EDITION_HOURS_UTC.filter((h) => h <= now.getUTCHours())
+  if (past.length) {
+    start.setUTCHours(past[past.length - 1])
+  } else {
+    start.setUTCDate(start.getUTCDate() - 1)
+    start.setUTCHours(EDITION_HOURS_UTC[EDITION_HOURS_UTC.length - 1])
+  }
+  return start
+}
 
 /**
  * Rubriques (slugs) alimentées par chaque groupe, et plafond d'articles par média.
