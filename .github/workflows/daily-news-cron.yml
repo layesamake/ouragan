@@ -1,16 +1,14 @@
 # Rédaction IA : deux éditions par jour, à 9 h 00 et 18 h 00 GMT (heure de Dakar).
+# Lancement : cron-job.org (fuseau UTC) appelle l'API GitHub « workflow_dispatches » à 9:00 et 18:00.
+# La planification GitHub (schedule) a été retirée : elle partait avec 6 à 9 h de retard.
 # À chaque édition, GitHub appelle la route qui recherche et PUBLIE 2 articles par rubrique
 # (Politique, Économie, Société, Culture, Sports, Afrique, International), à la une d'abord.
-# GitHub peut lancer une tâche planifiée avec quelques minutes de retard.
 # Secret requis : CRON_SECRET (Settings → Secrets and variables → Actions).
 # Variable facultative : SITE_URL (par défaut https://ouragan.sn).
 name: Rédaction IA quotidienne
 
 on:
-  schedule:
-    - cron: '0 9 * * *' # édition du matin
-    - cron: '0 18 * * *' # édition du soir
-  workflow_dispatch: # bouton « Run workflow » pour lancer à la main
+  workflow_dispatch: # cron-job.org à 9 h et 18 h GMT, ou bouton « Run workflow »
     inputs:
       mode:
         description: 'publish = publier directement, draft = brouillons à relire'
